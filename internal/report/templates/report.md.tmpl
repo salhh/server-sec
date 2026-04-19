@@ -1,0 +1,144 @@
+# Hardner Security Audit Report
+
+**Host:** {{ .Meta.Hostname }}  
+**Target:** `{{ .Meta.Target }}`  
+**OS:** {{ .Meta.OS }}  
+**Kernel:** {{ .Meta.Kernel }}  
+**Tool:** hardner v{{ .Meta.ToolVersion }}  
+**Started:** {{ fmtTime .Meta.StartedAt }}  
+**Finished:** {{ fmtTime .Meta.FinishedAt }} (duration {{ .Meta.DurationMS }} ms)
+
+---
+
+## Executive Summary
+
+A total of **{{ .Summary.Total }}** findings were produced across {{ len .CheckRuns }} checks.
+
+| Severity | Count |
+|---|---|
+| Critical | {{ index .Summary.CountsBySeverity "critical" }} |
+| High     | {{ index .Summary.CountsBySeverity "high" }} |
+| Medium   | {{ index .Summary.CountsBySeverity "medium" }} |
+| Low      | {{ index .Summary.CountsBySeverity "low" }} |
+| Info     | {{ index .Summary.CountsBySeverity "info" }} |
+
+| Category | Count |
+|---|---|
+{{- range $k, $v := .Summary.CountsByCategory }}
+| {{ $k }} | {{ $v }} |
+{{- end }}
+
+---
+
+## Key Risks
+
+{{ if .Summary.TopFindings }}
+The top issues, ranked by severity:
+
+{{ range .Summary.TopFindings }}
+- **[{{ upper (string .Severity) }}]** `{{ .ID }}` — {{ .Title }}
+{{- end }}
+{{ else }}
+_No actionable (non-info) findings produced._
+{{ end }}
+
+---
+
+## Correlated Risks
+
+{{ if .Correlations }}
+{{ range .Correlations }}
+### `{{ .ID }}` {{ .Title }} _[{{ upper (string .Severity) }}]_
+
+{{ .Description }}
+
+{{ if .Risk }}**Risk:** {{ .Risk }}{{ end }}
+
+{{ if .Correlations }}**Linked findings:** {{ join .Correlations ", " }}{{ end }}
+
+{{ if .Remediation.Description }}**Remediation:** {{ .Remediation.Description }}{{ end }}
+{{ if .Remediation.Steps }}
+{{ range .Remediation.Steps }}- {{ . }}
+{{ end }}{{ end }}
+{{ end }}
+{{ else }}
+_No cross-check correlations triggered._
+{{ end }}
+
+---
+
+## Detailed Findings
+
+{{ range $cat, $items := groupByCategory .Findings }}
+### {{ title $cat }}
+
+{{ range $items }}
+#### `{{ .ID }}` {{ .Title }} _[{{ upper (string .Severity) }}]_
+
+{{ if .Description }}{{ .Description }}{{ end }}
+
+{{ if .Risk }}**Risk:** {{ .Risk }}{{ end }}
+
+{{ if .References }}**Standards:** {{ refs .References }}{{ end }}
+
+{{ if .Evidence }}<details><summary>Evidence</summary>
+
+```
+{{ .Evidence }}
+```
+
+</details>{{ end }}
+
+{{ if or .Remediation.Description .Remediation.Steps .Remediation.Bash .Remediation.Ansible }}
+**Remediation:** {{ .Remediation.Description }}
+
+{{ if .Remediation.Steps }}{{ range .Remediation.Steps }}- {{ . }}
+{{ end }}{{ end }}
+
+{{ if .Remediation.Bash }}<details><summary>Bash automation</summary>
+
+```bash
+{{ .Remediation.Bash }}
+```
+
+</details>{{ end }}
+
+{{ if .Remediation.Ansible }}<details><summary>Ansible automation</summary>
+
+```yaml
+{{ .Remediation.Ansible }}
+```
+
+</details>{{ end }}
+
+{{ end }}
+---
+{{ end }}
+{{ end }}
+
+## Hardening Recommendations
+
+The following actions, derived from the findings above, are listed in order of severity.
+
+{{ range $i, $f := .Summary.TopFindings }}
+{{ inc $i }}. **{{ $f.Title }}** _[{{ upper (string $f.Severity) }}]_  
+   {{ $f.Remediation.Description }}
+{{ end }}
+
+---
+
+## Appendix A — Check Run Inventory
+
+| Check ID | Title | Category | Findings | Duration (ms) | Error |
+|---|---|---|---|---|---|
+{{- range .CheckRuns }}
+| `{{ .CheckID }}` | {{ .Title }} | {{ .Category }} | {{ .Findings }} | {{ .DurationMS }} | {{ if .Error }}`{{ .Error }}`{{ end }} |
+{{- end }}
+
+## Appendix B — Audit Trail
+
+Every command executed by this tool was recorded to:
+
+```
+{{ .AuditLogPath }}
+```

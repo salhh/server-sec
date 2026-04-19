@@ -1,0 +1,187 @@
+{
+  "meta": {
+    "hostname": "web-edge-01",
+    "target": "ssh://ops@web-edge-01.example.com:22",
+    "os": "Ubuntu 22.04.4 LTS",
+    "kernel": "5.15.0-105-generic",
+    "tool_version": "0.1.0",
+    "started_at": "2026-04-19T10:14:03Z",
+    "finished_at": "2026-04-19T10:14:38Z",
+    "duration_ms": 35012
+  },
+  "summary": {
+    "total": 7,
+    "counts_by_severity": {
+      "critical": 1,
+      "high": 2,
+      "medium": 1,
+      "low": 1,
+      "info": 2
+    },
+    "counts_by_category": {
+      "users": 2,
+      "network": 2,
+      "system": 2,
+      "correlation": 1
+    },
+    "top_findings": [
+      {
+        "id": "COR-001",
+        "check_id": "COR-001",
+        "title": "SSH allows root login AND is publicly exposed",
+        "severity": "critical",
+        "category": "correlation",
+        "description": "PermitRootLogin=yes combined with a publicly bound SSH port creates an internet-reachable single-credential path to full system compromise.",
+        "risk": "An attacker only needs the root password (or a single key compromise) to take over the host.",
+        "remediation": {
+          "description": "Disable root login over SSH AND restrict the SSH port to trusted networks.",
+          "steps": [
+            "Set `PermitRootLogin no` in /etc/ssh/sshd_config and reload sshd",
+            "Restrict SSH at the firewall: `ufw allow from <admin-cidr> to any port 22`"
+          ]
+        },
+        "correlations": ["SYS-004-PERMITROOTLOGIN", "NET-001-PUBLIC"]
+      }
+    ]
+  },
+  "findings": [
+    {
+      "id": "SYS-004-PERMITROOTLOGIN",
+      "check_id": "SYS-004",
+      "title": "PermitRootLogin is enabled",
+      "severity": "critical",
+      "category": "system",
+      "description": "sshd reports permitrootlogin = yes",
+      "risk": "Direct root login over SSH means a single credential compromise yields full system control with no audit trail of which operator acted.",
+      "evidence": "permitrootlogin yes",
+      "remediation": {
+        "description": "Set the recommended value in /etc/ssh/sshd_config and reload sshd.",
+        "steps": [
+          "Edit /etc/ssh/sshd_config: `PermitRootLogin no`",
+          "Validate: `sshd -t`",
+          "Reload: `systemctl reload sshd`"
+        ],
+        "bash": "sed -i '/^PermitRootLogin/d' /etc/ssh/sshd_config && echo 'PermitRootLogin no' >> /etc/ssh/sshd_config && sshd -t && systemctl reload sshd",
+        "ansible": "- name: Harden sshd\n  ansible.builtin.lineinfile:\n    path: /etc/ssh/sshd_config\n    regexp: '^PermitRootLogin'\n    line: 'PermitRootLogin no'\n  notify: reload sshd"
+      },
+      "references": [
+        {"standard": "CIS", "id": "5.3", "title": "Configure SSH Server", "url": "https://www.cisecurity.org/cis-benchmarks/"},
+        {"standard": "NIST 800-53", "id": "AC-17", "title": "Remote Access", "url": "https://csrc.nist.gov/projects/risk-management/sp800-53-controls"}
+      ]
+    },
+    {
+      "id": "NET-001-PUBLIC",
+      "check_id": "NET-001",
+      "title": "2 service(s) bound to public interfaces",
+      "severity": "high",
+      "category": "network",
+      "description": "Each listed service is reachable from any interface (0.0.0.0 / ::).",
+      "risk": "Publicly bound services maximise attack surface; one unauthenticated bug becomes internet-exploitable.",
+      "evidence": "tcp 0.0.0.0:22 -> \"sshd\",pid=812,fd=3\ntcp 0.0.0.0:5432 -> \"postgres\",pid=1109,fd=7",
+      "remediation": {
+        "description": "Either reconfigure the service to bind to 127.0.0.1, or restrict access at the firewall layer.",
+        "steps": [
+          "Edit the service config to bind on 127.0.0.1.",
+          "Or add a firewall rule: `ufw deny <port>/tcp`."
+        ]
+      },
+      "references": [
+        {"standard": "CIS", "id": "3.5", "title": "Firewall Configuration"},
+        {"standard": "NIST 800-53", "id": "SC-7", "title": "Boundary Protection"}
+      ]
+    },
+    {
+      "id": "USR-004-FAIL",
+      "check_id": "USR-004",
+      "title": "73 failed authentication attempts observed (top sources shown)",
+      "severity": "high",
+      "category": "users",
+      "description": "Failed-login records were extracted from auth.log/secure and grouped by source IP.",
+      "risk": "Sustained failed logins from a single source indicate password spraying or brute-force attempts.",
+      "evidence": "Top sources by failed-login count (recent log window):\n     45  203.0.113.42\n     17  198.51.100.7\n     11  192.0.2.50\n",
+      "remediation": {
+        "description": "Throttle and alert on repeated failures; install fail2ban or sshguard.",
+        "steps": [
+          "Install fail2ban: `apt-get install -y fail2ban`",
+          "Enable & start: `systemctl enable --now fail2ban`"
+        ],
+        "bash": "apt-get install -y fail2ban && systemctl enable --now fail2ban"
+      },
+      "references": [
+        {"standard": "CIS", "id": "4.2.1.2", "title": "Ensure logging is configured"},
+        {"standard": "NIST 800-53", "id": "AU-6", "title": "Audit Review, Analysis, and Reporting"}
+      ]
+    },
+    {
+      "id": "SYS-002-OFF",
+      "check_id": "SYS-002",
+      "title": "Automatic security updates are not enabled",
+      "severity": "medium",
+      "category": "system",
+      "description": "Neither unattended-upgrades nor dnf-automatic appears to be enabled.",
+      "risk": "Unpatched systems are the most common entry point for opportunistic attackers.",
+      "evidence": "",
+      "remediation": {
+        "description": "Enable an automatic security update mechanism appropriate for the distribution.",
+        "steps": [
+          "Debian/Ubuntu: `apt-get install -y unattended-upgrades && dpkg-reconfigure -plow unattended-upgrades`"
+        ],
+        "bash": "apt-get install -y unattended-upgrades && systemctl enable --now unattended-upgrades.service"
+      }
+    },
+    {
+      "id": "NET-001-NSTD",
+      "check_id": "NET-001",
+      "title": "1 listener(s) on non-standard ports",
+      "severity": "low",
+      "category": "network",
+      "description": "Non-standard ports are not inherently bad, but unexpected ones can indicate dev tools left running.",
+      "evidence": "tcp 127.0.0.1:9001 -> \"node\",pid=2201,fd=12\n"
+    },
+    {
+      "id": "USR-001-OK",
+      "check_id": "USR-001",
+      "title": "Only root holds UID 0",
+      "severity": "info",
+      "category": "users",
+      "description": "No additional UID 0 accounts were found.",
+      "evidence": "uid 0 accounts: root"
+    },
+    {
+      "id": "SYS-001-INFO",
+      "check_id": "SYS-001",
+      "title": "OS / kernel snapshot",
+      "severity": "info",
+      "category": "system",
+      "evidence": "# /etc/os-release\nPRETTY_NAME=\"Ubuntu 22.04.4 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"22.04\"\n# uname -a\nLinux web-edge-01 5.15.0-105-generic #115-Ubuntu SMP\n"
+    }
+  ],
+  "correlations": [
+    {
+      "id": "COR-001",
+      "check_id": "COR-001",
+      "title": "SSH allows root login AND is publicly exposed",
+      "severity": "critical",
+      "category": "correlation",
+      "description": "PermitRootLogin=yes combined with a publicly bound SSH port creates an internet-reachable single-credential path to full system compromise.",
+      "risk": "An attacker only needs the root password (or a single key compromise) to take over the host.",
+      "remediation": {
+        "description": "Disable root login over SSH AND restrict the SSH port to trusted networks.",
+        "steps": [
+          "Set `PermitRootLogin no` in /etc/ssh/sshd_config and reload sshd",
+          "Restrict SSH at the firewall: `ufw allow from <admin-cidr> to any port 22`"
+        ]
+      },
+      "correlations": ["SYS-004-PERMITROOTLOGIN", "NET-001-PUBLIC"]
+    }
+  ],
+  "check_runs": [
+    {"check_id": "USR-001", "title": "Multiple accounts with UID 0", "category": "users", "duration_ms": 12, "findings": 1},
+    {"check_id": "USR-004", "title": "Failed authentication attempts", "category": "users", "duration_ms": 88, "findings": 1},
+    {"check_id": "NET-001", "title": "Open listening ports", "category": "network", "duration_ms": 45, "findings": 3},
+    {"check_id": "SYS-001", "title": "OS release & kernel", "category": "system", "duration_ms": 8, "findings": 1},
+    {"check_id": "SYS-002", "title": "Automatic security updates", "category": "system", "duration_ms": 14, "findings": 1},
+    {"check_id": "SYS-004", "title": "OpenSSH server configuration", "category": "system", "duration_ms": 31, "findings": 2}
+  ],
+  "audit_log_path": "hardner-audit.jsonl"
+}

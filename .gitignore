@@ -1,0 +1,7 @@
+bin/
+*.exe
+report.json
+report.md
+hardner-audit.jsonl
+.idea/
+.vscode/
